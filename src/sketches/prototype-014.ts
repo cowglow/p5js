@@ -170,10 +170,15 @@ export default (p: p5) => {
 		let a = angle;
 		const drift = 0.01 * spinDir;
 		const stepLen = len / steps;
+		const wobbleFreq = p.random(2.5, 4.5);
+		const wobblePhase = p.random(p.TAU);
+		const wobbleAmt = p.random(0.3, 0.5);
 
 		for (let i = 0; i < steps; i++) {
 			const t = i / steps;
-			const w = width * Math.pow(1 - t, 1.2);
+			const envelope = Math.pow(1 - t, 0.9);
+			const wobble = 1 - wobbleAmt + wobbleAmt * Math.sin(t * p.TAU * wobbleFreq + wobblePhase);
+			const w = width * envelope * wobble;
 			setColor('fill', palette.ink, 255);
 			p.noStroke();
 			p.circle(cx, cy, Math.max(w, 1.5));
@@ -189,7 +194,7 @@ export default (p: p5) => {
 		}
 
 		setColor('fill', palette.accent, 255);
-		p.circle(cx, cy, width * 0.7 + 3);
+		p.circle(cx, cy, Math.max(width * 0.3, 4));
 	};
 
 	const generate = () => {
