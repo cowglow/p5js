@@ -7,7 +7,7 @@ export const meta: SketchMeta = {
 	title: 'Tendril Bloom',
 	date: '2026-07-03',
 	description:
-		'A generative homage to early-2000s vector poster art — halftone rings, a gradient pillar, ink splatter, and paisley tendrils that curl and branch outward. Click (or press r) for a new composition.',
+		'A generative homage to early-2000s vector poster art — halftone rings, a gradient sun, ink splatter, and paisley tendrils that curl and branch outward. Click (or press r) for a new composition.',
 	tags: ['generative', 'vector', 'ornamental', 'click'],
 };
 
@@ -56,38 +56,74 @@ export default (p: p5) => {
 		else p.stroke(c[0], c[1], c[2], alpha);
 	};
 
-	const drawPillar = () => {
+	const drawSun = () => {
 		const ctx = p.drawingContext as CanvasRenderingContext2D;
-		const w = p.windowWidth * 0.17;
 		const cx = p.windowWidth * 0.54;
-		const radius = w / 2;
-		const top = p.windowHeight * 0.02;
+		const cy = p.windowHeight * 0.3;
+		const r = Math.min(p.windowWidth, p.windowHeight) * 0.2;
 
 		const toCss = (c: HSB, a = 1) => `hsla(${c[0]}, ${c[1]}%, ${c[2]}%, ${a})`;
-		const grad = ctx.createLinearGradient(cx - w / 2, 0, cx + w / 2, 0);
-		grad.addColorStop(0, toCss(palette.ink));
-		grad.addColorStop(0.5, toCss(palette.accent));
+		const grad = ctx.createRadialGradient(cx, cy - r * 0.25, r * 0.05, cx, cy, r);
+		grad.addColorStop(0, toCss(palette.accent));
+		grad.addColorStop(0.65, toCss(palette.accent2));
 		grad.addColorStop(1, toCss(palette.ink));
 
 		ctx.fillStyle = grad;
 		ctx.beginPath();
-		ctx.moveTo(cx - w / 2, p.windowHeight);
-		ctx.lineTo(cx - w / 2, top + radius);
-		ctx.arc(cx, top + radius, radius, Math.PI, 0, false);
-		ctx.lineTo(cx + w / 2, p.windowHeight);
-		ctx.closePath();
+		ctx.arc(cx, cy, r, 0, Math.PI * 2);
 		ctx.fill();
 
-		return cx;
+		return { cx, cy, r };
 	};
 
-	const haloRings = (cx: number, cy: number, baseR: number, count: number) => {
-		p.noFill();
+	const haloRings = (cx: number, cy: number, baseR: number) => {
+		const count = Math.floor(p.random(8, 16));
+		const colors = [palette.accent2, palette.accent2, palette.ink, palette.accent, palette.muted];
+		let r = baseR;
 		for (let i = 0; i < count; i++) {
-			const r = baseR + i * 20;
-			setColor('stroke', palette.accent2, Math.max(6, 90 - i * 4));
-			p.strokeWeight(1);
-			p.circle(cx, cy, r * 2);
+			r += p.random() < 0.2 ? p.random(30, 60) : p.random(6, 22);
+			const fade = p.map(i, 0, count, 1, 0.25);
+			const c = p.random(colors);
+			const alpha = p.random(40, 140) * fade;
+			const style = p.random();
+			const ox = cx + p.random(-4, 4);
+			const oy = cy + p.random(-4, 4);
+
+			if (style < 0.12) {
+				// thick translucent band
+				p.noFill();
+				setColor('stroke', c, alpha * 0.6);
+				p.strokeWeight(p.random(6, 18));
+				p.circle(ox, oy, r * 2);
+			} else if (style < 0.32) {
+				// dotted ring
+				p.noStroke();
+				setColor('fill', c, alpha + 40);
+				const dots = Math.floor((p.TAU * r) / p.random(6, 16));
+				const size = p.random(1.5, 4);
+				for (let d = 0; d < dots; d++) {
+					const t = (d / dots) * p.TAU;
+					p.circle(ox + Math.cos(t) * r, oy + Math.sin(t) * r, size);
+				}
+			} else if (style < 0.5) {
+				// broken arc segments
+				p.noFill();
+				setColor('stroke', c, alpha + 30);
+				p.strokeWeight(p.random(1, 3));
+				const segs = Math.floor(p.random(2, 6));
+				let t = p.random(p.TAU);
+				for (let k = 0; k < segs; k++) {
+					const len = p.random(0.3, 1.2);
+					p.arc(ox, oy, r * 2, r * 2, t, t + len);
+					t += len + p.random(0.2, 0.8);
+				}
+			} else {
+				// plain hairline / medium ring
+				p.noFill();
+				setColor('stroke', c, alpha);
+				p.strokeWeight(p.random() < 0.75 ? 1 : p.random(2, 4));
+				p.circle(ox, oy, r * 2);
+			}
 		}
 	};
 
@@ -128,16 +164,38 @@ export default (p: p5) => {
 		p.endShape(p.CLOSE);
 	};
 
-	const blotCluster = (cx: number, cy: number) => {
-		drawBlob(cx, cy, p.random(50, 80), palette.ink, 255);
-		const satellites = Math.floor(p.random(6, 12));
+	const groundMass = (cx: number) => {
+		const w = p.windowWidth;
+		const bottom = p.windowHeight;
+		const base = bottom * p.random(0.05, 0.08);
+		const peak = bottom * p.random(0.15, 0.22);
+		const seed = p.random(1000);
+		const heightAt = (x: number) => {
+			const u = (x - cx) / (w * 0.6);
+			const swell = Math.exp(-u * u * 2.5);
+			const lumps = 0.65 + 0.7 * p.noise(seed + x * 0.005);
+			return (base + (peak - base) * swell) * lumps;
+		};
+		const topY = (x: number) => bottom - heightAt(x);
+
+		setColor('fill', palette.ink, 255);
+		p.noStroke();
+		p.beginShape();
+		p.vertex(-10, bottom + 2);
+		for (let x = -10; x <= w + 16; x += 6) p.vertex(x, topY(x));
+		p.vertex(w + 16, bottom + 2);
+		p.endShape(p.CLOSE);
+
+		const satellites = Math.floor(p.random(24, 40));
 		for (let i = 0; i < satellites; i++) {
-			const a = p.random(p.TAU);
-			const d = p.random(30, 140);
-			const r = p.random(4, 22);
+			const x = p.random(w);
+			const y = topY(x) - p.random(8, 90);
+			const r = p.random(3, 18);
 			const c = p.random() < 0.75 ? palette.ink : palette.accent;
-			drawBlob(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.6, r, c, 255);
+			drawBlob(x, y, r, c, 255);
 		}
+
+		return { topY };
 	};
 
 	const rosette = (x: number, y: number, r: number, petals: number, c: HSB) => {
@@ -165,36 +223,72 @@ export default (p: p5) => {
 		depth: number
 	) => {
 		const steps = Math.max(6, Math.floor(len));
+		const stepLen = len / steps;
 		let cx = x;
 		let cy = y;
 		let a = angle;
-		const drift = 0.01 * spinDir;
-		const stepLen = len / steps;
-		const wobbleFreq = p.random(2.5, 4.5);
-		const wobblePhase = p.random(p.TAU);
-		const wobbleAmt = p.random(0.3, 0.5);
 
+		// per-tendril character
+		const drift = p.random(-0.006, 0.018) * spinDir;
+		const swayAmt = p.random() < 0.5 ? p.random(0.01, 0.045) : 0;
+		const swayFreq = p.random(0.6, 2.2);
+		const swayPhase = p.random(p.TAU);
+		const curlStart = p.random(0.3, 0.8);
+		const curlTight = p.random(0.05, 0.3);
+		const curlPow = p.random(1.4, 3);
+		const taper = p.random(0.5, 1.6);
+		const wobbleFreq = p.random(1.5, 6);
+		const wobblePhase = p.random(p.TAU);
+		const wobbleAmt = p.random(0.1, 0.55);
+
+		const maxDepth = len > p.windowHeight * 0.45 ? 3 : 2;
+		const branchSteps = new Set<number>();
+		if (depth < maxDepth) {
+			const n = Math.floor(p.random(0, depth === 0 ? 4 : 2.5));
+			for (let k = 0; k < n; k++) branchSteps.add(Math.floor(steps * p.random(0.15, 0.7)));
+		}
+
+		setColor('fill', palette.ink, 255);
+		p.noStroke();
 		for (let i = 0; i < steps; i++) {
 			const t = i / steps;
-			const envelope = Math.pow(1 - t, 0.9);
+			const envelope = Math.pow(1 - t, taper);
 			const wobble = 1 - wobbleAmt + wobbleAmt * Math.sin(t * p.TAU * wobbleFreq + wobblePhase);
-			const w = width * envelope * wobble;
-			setColor('fill', palette.ink, 255);
-			p.noStroke();
-			p.circle(cx, cy, Math.max(w, 1.5));
+			p.circle(cx, cy, Math.max(width * envelope * wobble, 1.5));
 
-			const curlOn = Math.max(0, (t - 0.55) / 0.45);
-			a += drift + spinDir * curlOn * curlOn * 0.13;
+			const curlOn = Math.max(0, (t - curlStart) / (1 - curlStart));
+			const sway = swayAmt * Math.sin(t * p.TAU * swayFreq + swayPhase);
+			a += drift + sway + spinDir * Math.pow(curlOn, curlPow) * curlTight;
 			cx += Math.cos(a) * stepLen;
 			cy += Math.sin(a) * stepLen;
 
-			if (depth < 2 && i === Math.floor(steps * p.random(0.3, 0.45)) && p.random() < 0.6) {
-				curl(cx, cy, a - spinDir * p.random(0.6, 1.3), len * 0.5, width * 0.55, -spinDir, depth + 1);
+			if (branchSteps.has(i)) {
+				const side = p.random() < 0.7 ? -spinDir : spinDir;
+				curl(
+					cx,
+					cy,
+					a + side * p.random(0.4, 1.5),
+					len * p.random(0.25, 0.65),
+					width * envelope * p.random(0.45, 0.8),
+					p.random() < 0.75 ? -spinDir : spinDir,
+					depth + 1
+				);
+				setColor('fill', palette.ink, 255);
+				p.noStroke();
 			}
 		}
 
-		setColor('fill', palette.accent, 255);
-		p.circle(cx, cy, Math.max(width * 0.3, 4));
+		const cap = p.random();
+		if (cap < 0.55) {
+			setColor('fill', palette.accent, 255);
+			p.circle(cx, cy, Math.max(width * p.random(0.2, 0.6), 4));
+		} else if (cap < 0.75) {
+			p.noFill();
+			setColor('stroke', palette.accent, 255);
+			p.strokeWeight(Math.max(1.5, width * 0.08));
+			p.circle(cx, cy, Math.max(width * p.random(0.5, 0.9), 8));
+			p.noStroke();
+		}
 	};
 
 	const generate = () => {
@@ -206,25 +300,25 @@ export default (p: p5) => {
 		p.rect(0, 0, p.windowWidth, p.windowHeight);
 		p.pop();
 
-		const pillarCx = drawPillar();
-		haloRings(pillarCx, p.windowHeight * 0.28, 60, 7);
-		dotCloud(pillarCx + p.windowWidth * 0.22, p.windowHeight * 0.25, p.windowWidth * 0.18, 220);
-		ruleLines(pillarCx, 10);
+		const sun = drawSun();
+		const cx = sun.cx;
+		haloRings(sun.cx, sun.cy, sun.r + p.random(4, 24));
+		dotCloud(cx + p.windowWidth * 0.22, p.windowHeight * 0.25, p.windowWidth * 0.18, 220);
+		ruleLines(cx, 10);
 
-		const baseY = p.windowHeight * 0.97;
-		blotCluster(pillarCx + p.random(-40, 40), baseY);
+		const ground = groundMass(cx);
 
-		const stemCount = Math.floor(p.random(5, 8));
+		const stemCount = Math.floor(p.random(4, 11));
 		for (let i = 0; i < stemCount; i++) {
-			const x = pillarCx + p.random(-p.windowWidth * 0.3, p.windowWidth * 0.3);
-			const angle = -p.HALF_PI + p.random(-0.9, 0.9);
-			const len = p.random(p.windowHeight * 0.28, p.windowHeight * 0.58);
-			const width = p.random(10, 22);
-			curl(x, baseY - p.random(0, 20), angle, len, width, p.random() < 0.5 ? 1 : -1, 0);
+			const x = p.constrain(cx + p.random(-0.4, 0.4) * p.windowWidth, 20, p.windowWidth - 20);
+			const angle = -p.HALF_PI + p.random(-1.2, 1.2);
+			const len = p.windowHeight * p.lerp(0.12, 0.78, Math.pow(p.random(), 0.8));
+			const width = p.map(len, p.windowHeight * 0.12, p.windowHeight * 0.78, 6, 30) * p.random(0.7, 1.3);
+			curl(x, ground.topY(x) + 6, angle, len, width, p.random() < 0.5 ? 1 : -1, 0);
 		}
 
 		for (let i = 0; i < 3; i++) {
-			const rx = pillarCx + p.random(-p.windowWidth * 0.3, p.windowWidth * 0.3);
+			const rx = cx + p.random(-p.windowWidth * 0.3, p.windowWidth * 0.3);
 			const ry = p.windowHeight * p.random(0.25, 0.65);
 			rosette(rx, ry, p.random(24, 48), Math.floor(p.random(5, 9)), palette.accent2);
 		}
